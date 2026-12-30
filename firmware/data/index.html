@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>元件定位器 · 后台</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #131a22;
+    --panel2: #182230;
+    --line: #24303e;
+    --text: #e6edf3;
+    --dim: #7d8b9a;
+    --cyan: #22d3ee;
+    --green: #34d399;
+    --red: #f87171;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(1200px 600px at 20% -10%, #12202c 0%, var(--bg) 60%);
+    color: var(--text); font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 14px 20px; border-bottom: 1px solid var(--line);
+    background: rgba(11,15,20,.86); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 9;
+  }
+  h1 { font-size: 16px; margin: 0 14px 0 0; letter-spacing: .5px; }
+  h1 span { color: var(--cyan); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  .chip {
+    font-size: 12px; padding: 3px 10px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--dim); background: var(--panel);
+  }
+  .chip b { color: var(--text); font-weight: 600; }
+  .chip.ok b { color: var(--green); }
+  .chip.bad b { color: var(--red); }
+
+  main { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 16px; padding: 16px 20px 60px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .panel { background: linear-gradient(180deg, var(--panel) 0%, #101720 100%); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .panel h2 { font-size: 13px; color: var(--dim); font-weight: 600; margin: 0 0 10px; letter-spacing: 1px; text-transform: uppercase; }
+
+  .searchbar { display: flex; gap: 8px; }
+  input[type=text], input[type=number] {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: #0d131a; color: var(--text); outline: none; font-size: 14px;
+  }
+  input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34,211,238,.12); }
+
+  button {
+    border: 1px solid var(--line); background: var(--panel2); color: var(--text);
+    padding: 9px 14px; border-radius: 10px; cursor: pointer; font-size: 13px; white-space: nowrap;
+    transition: .15s;
+  }
+  button:hover { border-color: var(--cyan); color: var(--cyan); }
+  button.primary { background: linear-gradient(180deg, #1a6b7a, #14505c); border-color: #1f7d8d; }
+  button.primary:hover { color: #fff; filter: brightness(1.12); }
+  button.ghost { background: transparent; }
+  button.danger:hover { border-color: var(--red); color: var(--red); }
+
+  ul.list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 56vh; overflow: auto; }
+  li.row {
+    display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+    padding: 10px; border-radius: 10px; border: 1px solid transparent; cursor: default;
+  }
+  li.row:hover { background: #0f1720; border-color: var(--line); }
+  li.row .name { font-weight: 600; }
+  li.row .meta { color: var(--dim); font-size: 12px; }
+  li.row .slotbadge {
+    display: inline-block; min-width: 44px; text-align: center; font-variant-numeric: tabular-nums;
+    color: var(--cyan); border: 1px solid #1c4b57; background: #0d2129; border-radius: 6px;
+    padding: 1px 6px; font-size: 12px; margin-left: 6px;
+  }
+  .row-actions { display: flex; gap: 6px; }
+  .empty { color: var(--dim); text-align: center; padding: 24px 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; margin-top: 10px; }
+  .cell {
+    aspect-ratio: 1/1; border-radius: 7px; border: 1px solid var(--line); background: #0d131a;
+    display: flex; align-items: center; justify-content: center; font-size: 10px; color: #48576a;
+    cursor: pointer; transition: .12s; user-select: none;
+  }
+  .cell:hover { border-color: var(--cyan); color: var(--cyan); }
+  .cell.used { background: #10222b; color: var(--cyan); border-color: #1c4b57; }
+  .cell.lit { background: var(--cyan); color: #06202a; border-color: #67e8f9; box-shadow: 0 0 14px rgba(34,211,238,.55); }
+
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+  dialog {
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    border-radius: 14px; padding: 18px; width: min(420px, 92vw);
+  }
+  dialog::backdrop { background: rgba(4,8,12,.72); backdrop-filter: blur(3px); }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+  .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .hint { color: var(--dim); font-size: 12px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+    background: #0f2b33; border: 1px solid #1d6b7c; color: #b6f3ff; padding: 9px 18px;
+    border-radius: 999px; opacity: 0; transition: .25s; pointer-events: none; z-index: 99;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<header>
+  <h1>元件<span>定位器</span></h1>
+  <div class="chips">
+    <div class="chip" id="chip-ip">IP <b>—</b></div>
+    <div class="chip" id="chip-rssi">信号 <b>—</b></div>
+    <div class="chip" id="chip-parts">元件 <b>—</b></div>
+    <div class="chip" id="chip-slots">格位 <b>—</b></div>
+    <div class="chip" id="chip-online">设备 <b>离线</b></div>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>搜索 / 元件列表</h2>
+    <div class="searchbar">
+      <input type="text" id="q" placeholder="输入名称、规格或备注，例如 电阻 / 0805 / 10k" autocomplete="off">
+      <button onclick="openEditor()">＋ 新增</button>
+    </div>
+    <div class="hint" id="count">—</div>
+    <ul class="list" id="list"></ul>
+  </section>
+
+  <section class="panel">
+    <h2>格位图（点格子可直接亮灯）</h2>
+    <div class="grid" id="grid"></div>
+    <div class="toolbar">
+      <button class="ghost" onclick="lightOff()">全部熄灭</button>
+      <button class="ghost" onclick="loadAll()">刷新</button>
+      <button class="ghost" onclick="exportJson()">导出 JSON</button>
+      <label class="ghost" style="display:inline-block;padding:9px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:13px">
+        导入 JSON<input type="file" id="file" accept="application/json" style="display:none" onchange="importJson(this)">
+      </label>
+    </div>
+    <p class="hint" style="margin-top:12px">格子编号 1–132，与盒子上二维码内容一致。</p>
+  </section>
+</main>
+
+<dialog id="editor">
+  <form method="dialog" onsubmit="return savePart(event)">
+    <div class="field"><label>元件名称 *</label><input type="text" id="f-name" required></div>
+    <div class="field"><label>规格 / 参数</label><input type="text" id="f-spec" placeholder="10kΩ 1% 0805"></div>
+    <div class="field"><label>格子编号（1–132）</label><input type="number" id="f-slot" min="1" max="132" required></div>
+    <div class="field"><label>数量</label><input type="number" id="f-qty" min="0" value="0"></div>
+    <div class="field"><label>备注</label><input type="text" id="f-note"></div>
+    <div class="dialog-actions">
+      <button type="button" class="ghost" onclick="document.getElementById('editor').close()">取消</button>
+      <button type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = '';
+const SLOTS = 132;
+const toApi = n => n - 1;     // 界面 1 起，设备 0 起
+const fromApi = s => s + 1;
+
+let parts = [];
+let editingId = null;
+let litTimer = null;
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 1600);
+}
+
+async function api(path, opt) {
+  const res = await fetch(API + path, opt);
+  if (!res.ok) throw new Error(await res.text());
+  return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
+}
+
+function postJson(path, body) {
+  return api(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+}
+
+// ---------- 状态 ----------
+async function refreshState() {
+  try {
+    const s = await api('/api/state');
+    document.getElementById('chip-ip').innerHTML = `IP <b>${s.ip}</b>`;
+    document.getElementById('chip-rssi').innerHTML = `信号 <b>${s.rssi} dBm</b>`;
+    document.getElementById('chip-parts').innerHTML = `元件 <b>${s.parts}</b>`;
+    document.getElementById('chip-slots').innerHTML = `格位 <b>${s.slots}</b>`;
+    const on = document.getElementById('chip-online');
+    on.className = 'chip ok';
+    on.innerHTML = '设备 <b>在线</b>';
+  } catch {
+    const on = document.getElementById('chip-online');
+    on.className = 'chip bad';
+    on.innerHTML = '设备 <b>离线</b>';
+  }
+}
+
+// ---------- 列表 ----------
+async function loadAll() {
+  try {
+    parts = await api('/api/parts');
+  } catch {
+    parts = [];
+  }
+  render();
+  refreshState();
+}
+
+function render() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const used = new Set(parts.map(p => p.slot));
+
+  const list = parts
+    .filter(p => !q || (p.name + ' ' + p.spec + ' ' + p.note).toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+
+  document.getElementById('count').textContent =
+    q ? `匹配 ${list.length} 个 / 共 ${parts.length} 个` : `共 ${parts.length} 个元件`;
+
+  const ul = document.getElementById('list');
+  ul.innerHTML = list.length ? '' : '<div class="empty">没有匹配的元件</div>';
+
+  for (const p of list) {
+    const li = document.createElement('li');
+    li.className = 'row';
+    li.innerHTML = `
+      <div>
+        <div class="name">${esc(p.name)}<span class="slotbadge">${fromApi(p.slot)}</span></div>
+        <div class="meta">${esc(p.spec || '—')} · 数量 ${p.qty}${p.note ? ' · ' + esc(p.note) : ''}</div>
+      </div>
+      <div class="row-actions">
+        <button class="primary" onclick="lightSlot(${p.slot})">亮灯</button>
+        <button onclick="openEditor('${p.id}')">编辑</button>
+        <button class="danger" onclick="delPart('${p.id}')">删</button>
+      </div>`;
+    ul.appendChild(li);
+  }
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  for (let i = 0; i < SLOTS; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell' + (used.has(i) ? ' used' : '');
+    cell.textContent = i + 1;
+    cell.dataset.slot = i;
+    cell.onclick = () => lightSlot(i);
+    grid.appendChild(cell);
+  }
+}
+
+const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- 灯 ----------
+async function lightSlot(slot) {
+  try {
+    await postJson('/api/light', { slot, ms: 10000 });
+    highlight(slot);
+    toast(`已点亮第 ${fromApi(slot)} 格`);
+  } catch {
+    toast('设备没响应，检查 Wi-Fi');
+  }
+}
+
+function highlight(slot) {
+  document.querySelectorAll('.cell.lit').forEach(c => c.classList.remove('lit'));
+  const cell = document.querySelector(`.cell[data-slot="${slot}"]`);
+  if (cell) cell.classList.add('lit');
+  clearTimeout(litTimer);
+  litTimer = setTimeout(() => cell && cell.classList.remove('lit'), 10000);
+}
+
+async function lightOff() {
+  try {
+    await postJson('/api/light/off', {});
+    document.querySelectorAll('.cell.lit').forEach(c => c.classList.remove('lit'));
+    toast('已全部熄灭');
+  } catch { toast('设备没响应'); }
+}
+
+// ---------- 编辑 ----------
+function openEditor(id) {
+  editingId = id || null;
+  const p = id ? parts.find(x => x.id === id) : null;
+  document.getElementById('f-name').value = p ? p.name : '';
+  document.getElementById('f-spec').value = p ? p.spec : '';
+  document.getElementById('f-slot').value = p ? fromApi(p.slot) : 1;
+  document.getElementById('f-qty').value = p ? p.qty : 0;
+  document.getElementById('f-note').value = p ? p.note : '';
+  document.getElementById('editor').showModal();
+}
+
+async function savePart(e) {
+  e.preventDefault();
+  const body = {
+    name: document.getElementById('f-name').value.trim(),
+    spec: document.getElementById('f-spec').value.trim(),
+    slot: toApi(parseInt(document.getElementById('f-slot').value, 10)),
+    qty: parseInt(document.getElementById('f-qty').value, 10) || 0,
+    note: document.getElementById('f-note').value.trim()
+  };
+  if (editingId) body.id = editingId;
+  try {
+    await postJson('/api/parts', body);
+    document.getElementById('editor').close();
+    toast('已保存');
+    await loadAll();
+  } catch { toast('保存失败'); }
+  return false;
+}
+
+async function delPart(id) {
+  if (!confirm('确定删除这个元件？')) return;
+  try {
+    await postJson('/api/parts/delete', { id });
+    toast('已删除');
+    await loadAll();
+  } catch { toast('删除失败'); }
+}
+
+async function exportJson() {
+  const data = await api('/api/export');
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'parts-backup.json';
+  a.click();
+  toast('已导出');
+}
+
+function importJson(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      await api('/api/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: reader.result
+      });
+      toast('导入完成');
+      await loadAll();
+    } catch { toast('导入失败，检查 JSON 格式'); }
+  };
+  reader.readAsText(file);
+}
+
+// ---------- 启动 ----------
+document.getElementById('q').addEventListener('input', render);
+loadAll();
+setInterval(refreshState, 10000);
+</script>
+</body>
+</html>
