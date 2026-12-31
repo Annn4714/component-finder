@@ -163,8 +163,9 @@ final class PartStore: ObservableObject {
         }
     }
 
-    /// 搜索结果：最高分明显领先时只保留最优项
+    /// 搜索结果：没输入关键词时按名称排序显示全部；最高分明显领先时只保留最优项
     var filtered: [Part] {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return sortedAll }
         let list = scored
         guard let top = list.first else { return [] }
         if top.score >= 780 && (list.count == 1 || top.score - list[1].score >= 100) {

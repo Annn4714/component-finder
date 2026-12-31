@@ -25,8 +25,8 @@ struct PartEditorView: View {
                 }
 
                 Section("存放") {
-                    Stepper("格子号：\(slotNumber)", value: $slotNumber, in: 1...max(1, store.slotsTotal))
-                    Stepper("数量：\(qty)", value: $qty, in: 0...99999)
+                    NumberRow(title: "格子号", value: $slotNumber, range: 1...max(1, store.slotsTotal))
+                    NumberRow(title: "数量", value: $qty, range: 0...99999)
                 }
             }
             .navigationTitle(isNew ? "新增元件" : "编辑元件")
@@ -64,5 +64,52 @@ struct PartEditorView: View {
         )
         onSave(result)
         dismiss()
+    }
+}
+
+/// 既能点加减、也能直接填数字的一行
+private struct NumberRow: View {
+    let title: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+
+    @State private var text = ""
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+
+            Spacer(minLength: 8)
+
+            TextField("\(range.lowerBound)", text: $text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 74)
+                .focused($editing)
+                .onChange(of: text) { _, newText in
+                    guard let typed = Int(newText) else { return }
+                    let clamped = min(max(typed, range.lowerBound), range.upperBound)
+                    value = clamped
+                    if clamped != typed {
+                        text = "\(clamped)"
+                    }
+                }
+                .onChange(of: value) { _, newValue in
+                    if Int(text) != newValue {
+                        text = "\(newValue)"
+                    }
+                }
+                .onChange(of: editing) { _, isEditing in
+                    if !isEditing {
+                        text = "\(value)"
+                    }
+                }
+
+            Stepper("", value: $value, in: range)
+                .labelsHidden()
+        }
+        .onAppear { text = "\(value)" }
     }
 }
