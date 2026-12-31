@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PartEditorView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: PartStore
 
     let part: Part?
     let onSave: (Part) -> Void
@@ -24,7 +25,7 @@ struct PartEditorView: View {
                 }
 
                 Section("存放") {
-                    Stepper("格子号：\(slotNumber)", value: $slotNumber, in: 1...132)
+                    Stepper("格子号：\(slotNumber)", value: $slotNumber, in: 1...max(1, store.slotsTotal))
                     Stepper("数量：\(qty)", value: $qty, in: 0...99999)
                 }
             }

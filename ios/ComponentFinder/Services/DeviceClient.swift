@@ -17,8 +17,7 @@ enum DeviceError: LocalizedError {
     }
 }
 
-/// 与 ESP32-S3 通信的客户端。
-/// 全部走局域网 HTTP，不经过任何云服务。
+/// 与 ESP32-S3 通信的客户端，全部走局域网 HTTP。
 final class DeviceClient {
     var host: String
 
@@ -57,9 +56,7 @@ final class DeviceClient {
 
         do {
             let (data, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse else {
-                throw DeviceError.offline
-            }
+            guard let http = response as? HTTPURLResponse else { throw DeviceError.offline }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = String(data: data, encoding: .utf8) ?? ""
                 throw DeviceError.server(http.statusCode, msg)
@@ -68,7 +65,6 @@ final class DeviceClient {
         } catch let error as DeviceError {
             throw error
         } catch {
-            // URLError：超时、连不上、权限被拒都会走到这里
             throw DeviceError.offline
         }
     }
@@ -88,16 +84,20 @@ final class DeviceClient {
         return try decode(DeviceState.self, from: data)
     }
 
-    func parts(query: String = "") async throws -> [Part] {
-        let path = query.isEmpty
-            ? "/api/parts"
-            : "/api/parts?q=" + (query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")
-        let data = try await request(path)
+    func parts() async throws -> [Part] {
+        let data = try await request("/api/parts")
         return try decode([Part].self, from: data)
     }
 
-    func light(slot: Int, milliseconds: Int = 10000) async throws {
+    /// 点亮单个格位
+    func light(slot: Int, milliseconds: Int = 5000) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["slot": slot, "ms": milliseconds])
+        _ = try await request("/api/light", method: "POST", body: body)
+    }
+
+    /// 一次点亮多个格位
+    func light(slots: [Int], milliseconds: Int = 5000) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["slots": slots, "ms": milliseconds])
         _ = try await request("/api/light", method: "POST", body: body)
     }
 
