@@ -358,4 +358,116 @@ final class PartStore: ObservableObject {
             lastError = error.localizedDescription
         }
     }
+
+    /// 修改设备 Wi-Fi（设备会重启）
+    func applyWiFi(ssid: String, password: String) async -> Bool {
+        do {
+            try await client.setWiFi(ssid: ssid, password: password)
+            isOnline = false
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    func reboot() async {
+        try? await client.reboot()
+        isOnline = false
+        litSlots = []
+    }
+
+    // MARK: - BOM
+
+    func parseBom(_ text: String) -> Result<[BomItem], String> {
+        let lines = text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard lines.count >= 2 else { return .failure("内容太少，至少需要表头 + 一行数据") }
+
+        let delimiter: Character = lines[0].contains("\t") ? "\t" : ","
+        let rows = lines.map { Self.splitRow($0, delimiter: delimiter) }
+        let header = rows[0].map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+
+        let want = bomHeader.trimmingCharacters(in: .whitespaces).lowercased()
+        guard let nameIndex = header.firstIndex(of: want) else {
+            return .failure("找不到「\(bomHeader)」这一列。当前表头：\(rows[0].joined(separator: " | "))")
+        }
+        let qtyIndex = header.firstIndex(of: "quantity") ?? header.firstIndex(of: "数量")
+        let designatorIndex = header.firstIndex(of: "designator") ?? header.firstIndex(of: "位号")
+
+        var items: [BomItem] = []
+        for row in rows.dropFirst() {
+            guard nameIndex < row.count else { continue }
+            let name = row[nameIndex].trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { continue }
+            let qty = qtyIndex.flatMap { $0 < row.count ? row[$0] : nil } ?? ""
+            let des = designatorIndex.flatMap { $0 < row.count ? row[$0] : nil } ?? ""
+            items.append(BomItem(name: name, qty: qty, designator: des))
+        }
+        guard !items.isEmpty else { return .failure("表里没有读到有效数据行") }
+        return .success(items)
+    }
+
+    static func splitRow(_ line: String, delimiter: Character) -> [String] {
+        var fields: [String] = []
+        var current = ""
+        var inQuotes = false
+        var iterator = line.makeIterator()
+        var pending: Character?
+
+        while let ch = pending ?? iterator.next() {
+            pending = nil
+            if ch == "\"" {
+                if inQuotes {
+                    if let next = iterator.next() {
+                        if next == "\"" {
+                            current.append("\"")
+                        } else {
+                            inQuotes = false
+                            pending = next
+                        }
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    inQuotes = true
+                }
+                continue
+            }
+            if ch == delimiter && !inQuotes {
+                fields.append(current)
+                current = ""
+                continue
+            }
+            current.append(ch)
+        }
+        fields.append(current)
+        return fields
+    }
+
+    /// BOM 里某一行去库里找
+    func locate(_ item: BomItem) -> [Part] {
+        let raw = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return [] }
+        let list = parts.compactMap { part -> (Part, Int)? in
+            let s = Self.score(part, query: raw)
+            return s > 0 ? (part, s) : nil
+        }
+        .sorted { $0.1 > $1.1 }
+        return list.map { $0.0 }
+    }
+
+    // MARK: - 备份
+
+    func exportData() -> Data? {
+        try? JSONEncoder().encode(parts)
+    }
+
+    /// 导入备份：逐条写入设备
+    func importData(_ data: Data) async throws {
+        let incoming = try JSONDecoder().decode([Part].self, from: data)
+        for part in incoming {
+            try await client.upsert(part)
+        }
+        await refresh()
+    }
 }

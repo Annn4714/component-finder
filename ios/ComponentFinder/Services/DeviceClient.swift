@@ -115,4 +115,18 @@ final class DeviceClient {
         let body = try JSONSerialization.data(withJSONObject: ["id": id])
         _ = try await request("/api/parts/delete", method: "POST", body: body)
     }
+
+    /// 保存 Wi-Fi 配置（设备会重启），需要固件支持
+    func setWiFi(ssid: String, password: String) async throws {
+        var payload: [String: Any] = ["ssid": ssid]
+        if !password.isEmpty { payload["password"] = password }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        _ = try await request("/api/wifi", method: "POST", body: body)
+    }
+
+    /// 重启设备，需要固件支持
+    func reboot() async throws {
+        let body = try JSONSerialization.data(withJSONObject: [String: Any]())
+        _ = try await request("/api/reboot", method: "POST", body: body)
+    }
 }
