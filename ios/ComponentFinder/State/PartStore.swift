@@ -21,6 +21,13 @@ struct BomItem: Identifiable {
     var state: State = .todo
 }
 
+/// BOM 解析失败的原因
+struct BomParseError: LocalizedError {
+    let message: String
+
+    var errorDescription: String? { message }
+}
+
 @MainActor
 final class PartStore: ObservableObject {
     @Published var parts: [Part] = []
@@ -379,9 +386,9 @@ final class PartStore: ObservableObject {
 
     // MARK: - BOM
 
-    func parseBom(_ text: String) -> Result<[BomItem], String> {
+    func parseBom(_ text: String) -> Result<[BomItem], BomParseError> {
         let lines = text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard lines.count >= 2 else { return .failure("内容太少，至少需要表头 + 一行数据") }
+        guard lines.count >= 2 else { return .failure(BomParseError(message: "内容太少，至少需要表头 + 一行数据")) }
 
         let delimiter: Character = lines[0].contains("\t") ? "\t" : ","
         let rows = lines.map { Self.splitRow($0, delimiter: delimiter) }
@@ -389,7 +396,7 @@ final class PartStore: ObservableObject {
 
         let want = bomHeader.trimmingCharacters(in: .whitespaces).lowercased()
         guard let nameIndex = header.firstIndex(of: want) else {
-            return .failure("找不到「\(bomHeader)」这一列。当前表头：\(rows[0].joined(separator: " | "))")
+            return .failure(BomParseError(message: "找不到「\(bomHeader)」这一列。当前表头：\(rows[0].joined(separator: " | "))"))
         }
         let qtyIndex = header.firstIndex(of: "quantity") ?? header.firstIndex(of: "数量")
         let designatorIndex = header.firstIndex(of: "designator") ?? header.firstIndex(of: "位号")
@@ -403,7 +410,7 @@ final class PartStore: ObservableObject {
             let des = designatorIndex.flatMap { $0 < row.count ? row[$0] : nil } ?? ""
             items.append(BomItem(name: name, qty: qty, designator: des))
         }
-        guard !items.isEmpty else { return .failure("表里没有读到有效数据行") }
+        guard !items.isEmpty else { return .failure(BomParseError(message: "表里没有读到有效数据行")) }
         return .success(items)
     }
 

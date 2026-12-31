@@ -12,6 +12,8 @@ workflows:
       - name: 生成 Xcode 工程
         script: |
           cd ios
+          echo "===== ios 目录 ====="; ls -la
+          echo "===== project.yml 开头 ====="; head -8 project.yml || true
           xcodegen generate
       - name: 编译（不签名）
         script: |
@@ -19,12 +21,13 @@ workflows:
           xcodebuild \
             -project ComponentFinder.xcodeproj \
             -scheme ComponentFinder \
-            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -configuration Release \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            ENABLE_DEBUG_DYLIB=NO \
             build
       - name: 打包成 ipa
         script: |

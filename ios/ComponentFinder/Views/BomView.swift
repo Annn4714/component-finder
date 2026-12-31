@@ -221,7 +221,7 @@ struct BomView: View {
             items = parsed
             errorText = nil
         case .failure(let reason):
-            errorText = reason
+            errorText = reason.message
         }
     }
 
