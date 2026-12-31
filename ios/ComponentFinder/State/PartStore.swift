@@ -1,6 +1,26 @@
 import Foundation
 import SwiftUI
 
+/// 一次扫码的结果
+struct ScanHit: Identifiable {
+    let id = UUID()
+    let code: String
+    let matches: [Part]
+    let message: String
+    var slot: Int? = nil
+}
+
+/// BOM 里的一行
+struct BomItem: Identifiable {
+    enum State { case todo, done, missing }
+
+    let id = UUID()
+    var name: String
+    var qty: String
+    var designator: String
+    var state: State = .todo
+}
+
 @MainActor
 final class PartStore: ObservableObject {
     @Published var parts: [Part] = []
@@ -217,18 +237,98 @@ final class PartStore: ObservableObject {
 
     func allOff() async {
         try? await client.lightOff()
-        litSlot = nil
+        litSlots = []
     }
 
-    /// 扫码：二维码内容为格子号，兼容 "12" 与 "CF:12"
-    func handleScannedCode(_ code: String) async {
-        let digits = code.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
-        guard let number = Int(digits), number >= 1 else {
-            lastError = "二维码内容无法识别：\(code)"
-            return
+    // MARK: - 扫码
+
+    /// 二维码内容形如 `CF:单片机|stc89c52rc`，也兼容纯数字格位号
+    func scan(_ code: String) async -> ScanHit {
+        let raw = code.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var name = ""
+        var spec = ""
+        var slotNumber: Int?
+
+        if raw.uppercased().hasPrefix("CF:") {
+            let body = String(raw.dropFirst(3))
+            let comps = body.components(separatedBy: "|")
+            name = comps.first?.trimmingCharacters(in: .whitespaces) ?? ""
+            if comps.count > 1 {
+                spec = comps[1].trimmingCharacters(in: .whitespaces)
+            }
+            if comps.count == 1, let n = Int(name) {
+                slotNumber = n
+                name = ""
+            }
+        } else if let n = Int(raw) {
+            slotNumber = n
         }
-        await lightSlot(number - 1)
+
+        if let n = slotNumber, n >= 1 {
+            let slot = n - 1
+            let here = parts.filter { $0.slot == slot }
+            if here.isEmpty {
+                return ScanHit(code: raw, matches: [], message: "第 \(n) 格是空的", slot: slot)
+            }
+            await lightSlots([slot])
+            return ScanHit(code: raw, matches: here, message: "", slot: slot)
+        }
+
+        let hits = matchParts(name: name, spec: spec)
+        guard !hits.isEmpty else {
+            return ScanHit(code: raw, matches: [], message: "库里没有匹配的元件", slot: nil)
+        }
+        if hits.count <= 2 {
+            await lightSlots(hits.map(\.slot))
+        }
+        let msg = hits.count > 2 ? "匹配到 \(hits.count) 个，点一个亮灯" : ""
+        return ScanHit(code: raw, matches: hits, message: msg, slot: nil)
     }
+
+    private func matchParts(name: String, spec: String) -> [Part] {
+        let n = Self.compact(name)
+        let s = Self.compact(spec)
+        guard !n.isEmpty || !s.isEmpty else { return [] }
+
+        var result: [(Part, Int)] = []
+        for part in parts {
+            let pn = Self.compact(part.name)
+            let ps = Self.compact(part.spec)
+            var score = 0
+            if !n.isEmpty {
+                if pn == n {
+                    score += 500
+                } else if !pn.isEmpty && (pn.contains(n) || n.contains(pn)) {
+                    score += 350
+                }
+            }
+            if !s.isEmpty {
+                if ps == s {
+                    score += 500
+                } else if !ps.isEmpty && (ps.contains(s) || s.contains(ps)) {
+                    score += 350
+                }
+            }
+            if score >= 350 {
+                result.append((part, score))
+            }
+        }
+        return result.sorted { $0.1 > $1.1 }.map { $0.0 }
+    }
+
+    /// 把整盒元件（同码命中的多条）移动到新的格位
+    func move(_ items: [Part], toSlot slot: Int) async {
+        guard !items.isEmpty, slot >= 0 else { return }
+        for var part in items {
+            part.slot = slot
+            try? await client.upsert(part)
+        }
+        await refresh()
+        await lightSlots([slot])
+    }
+
+    // MARK: - 增删改
 
     func save(_ part: Part) async {
         do {
