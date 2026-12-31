@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <LittleFS.h>
+#include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
 
@@ -11,11 +12,34 @@
 WebServer server(80);
 Charlieplex leds;
 PartStore store;
+Preferences prefs;
 
 static uint16_t g_litSlot = 0;
 static bool g_lit = false;
 static uint32_t g_litUntil = 0;
 static uint32_t g_bootMs = 0;
+
+// 运行时 Wi-Fi 配置（存在 NVS，掉电和烧程序都不丢）
+static String g_ssid;
+static String g_pass;
+
+static void loadWifiConfig() {
+  prefs.begin("wifi", true);
+  g_ssid = prefs.getString("ssid", "");
+  g_pass = prefs.getString("pass", "");
+  prefs.end();
+  if (g_ssid.isEmpty()) {
+    g_ssid = WIFI_SSID;
+    g_pass = WIFI_PASS;
+  }
+}
+
+static void saveWifiConfig(const String &ssid, const String &pass) {
+  prefs.begin("wifi", false);
+  prefs.putString("ssid", ssid);
+  prefs.putString("pass", pass);
+  prefs.end();
+}
 
 // ---------------- 灯控制 ----------------
 
@@ -169,6 +193,37 @@ static void handleImport() {
   sendOk();
 }
 
+static void handleGetWifi() {
+  JsonDocument doc;
+  doc["ssid"] = g_ssid;
+  doc["static"] = (g_ssid == WIFI_SSID);
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static void handleSetWifi() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server.arg("plain"))) return sendError(400, "bad json");
+
+  const String ssid = doc["ssid"].as<String>();
+  String pass = doc["pass"].as<String>();
+  if (ssid.isEmpty()) return sendError(400, "ssid required");
+  if (pass.isEmpty()) pass = g_pass;  // 密码留空表示沿用原来的
+
+  saveWifiConfig(ssid, pass);
+  sendOk("reboot", "1");
+  delay(600);
+  ESP.restart();
+}
+
+static void handleReboot() {
+  allOff();
+  sendOk("reboot", "1");
+  delay(400);
+  ESP.restart();
+}
+
 static void handleIndex() {
   File f = LittleFS.open("/index.html", "r");
   if (!f) {
@@ -191,25 +246,35 @@ static void handleNotFound() {
 
 // ---------------- 启动 ----------------
 
-static void connectWiFi() {
-  WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);  // 关省电，降低响应延迟
-  WiFi.config(STATIC_IP, GATEWAY, SUBNET, DNS1);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-
-  Serial.printf("连接 Wi-Fi: %s", WIFI_SSID);
-  const uint32_t deadline = millis() + 20000;
+static bool waitConnected(uint32_t timeoutMs) {
+  const uint32_t deadline = millis() + timeoutMs;
   while (WiFi.status() != WL_CONNECTED && millis() < deadline) {
     delay(400);
     Serial.print(".");
   }
+  return WiFi.status() == WL_CONNECTED;
+}
+
+static void connectWiFi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);  // 关省电，降低响应延迟
+
+  // 只有连回出厂配置里那个网络时才用固定 IP；换过 Wi-Fi 就用 DHCP，避免网段不对失联
+  const bool useStatic = (g_ssid == WIFI_SSID);
+  if (useStatic) {
+    WiFi.config(STATIC_IP, GATEWAY, SUBNET, DNS1);
+  }
+
+  Serial.printf("连接 Wi-Fi: %s%s", g_ssid.c_str(), useStatic ? "（固定 IP）" : "（DHCP）");
+  WiFi.begin(g_ssid.c_str(), g_pass.c_str());
+  const bool ok = waitConnected(20000);
   Serial.println();
 
-  if (WiFi.status() == WL_CONNECTED) {
+  if (ok) {
     Serial.print("已连接，地址: http://");
     Serial.println(WiFi.localIP());
   } else {
-    Serial.println("Wi-Fi 连接失败，检查 SSID/密码，或改用 DHCP");
+    Serial.println("Wi-Fi 连接失败，检查 SSID/密码；可在网页设置里重新配置");
   }
 }
 
@@ -219,11 +284,14 @@ void setup() {
   g_bootMs = millis();
 
   leds.begin();
+  allOff();  // 上电后所有灯保持熄灭，只有搜索才点亮
 
   if (!LittleFS.begin(true)) {
     Serial.println("LittleFS 挂载失败");
   }
   store.begin();
+
+  loadWifiConfig();
 
   connectWiFi();
 
@@ -236,6 +304,9 @@ void setup() {
   server.on("/api/light/off", HTTP_POST, handleLightOff);
   server.on("/api/export", HTTP_GET, handleExport);
   server.on("/api/import", HTTP_POST, handleImport);
+  server.on("/api/wifi", HTTP_GET, handleGetWifi);
+  server.on("/api/wifi", HTTP_POST, handleSetWifi);
+  server.on("/api/reboot", HTTP_POST, handleReboot);
   server.onNotFound(handleNotFound);
 
   server.begin();
